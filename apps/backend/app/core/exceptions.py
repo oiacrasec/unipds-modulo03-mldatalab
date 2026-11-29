@@ -1,0 +1,16 @@
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+
+
+class NotFoundError(Exception):
+    """Recurso inexistente; vira HTTP 404 com a mensagem informada."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(NotFoundError)
+    async def not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
+        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": exc.message})
