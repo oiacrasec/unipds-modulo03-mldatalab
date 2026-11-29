@@ -6,10 +6,15 @@ requires-python = ">=3.13,<3.14"
 # Base: dependências necessárias em qualquer ambiente.
 dependencies = [
     "fastapi>=0.165.0,<0.166",
+    "fastapi-pagination>=0.16.3,<0.17",
+    # Sem o extra [sqlalchemy], que fixa SQLAlchemy<2.1; a compatibilidade com a 2.1 é coberta
+    # pelos testes do módulo persons.
+    "fastapi-filter>=3.0.0,<4",
     "uvicorn>=0.55.0,<0.56",
     "pydantic>=2.14.4,<3",
     "pydantic-settings>=2.16.3,<3",
     "sqlalchemy>=2.1.9,<2.2",
+    "alembic>=1.20.1,<2",
     "psycopg[binary]>=3.3.9,<3.4",
     "redis>=8.2.0,<9",
 ]

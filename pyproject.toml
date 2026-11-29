@@ -10,6 +10,8 @@ dev = [
     "pytest>=9.2.0,<10",
     "ruff>=0.17.6,<0.18",
     "pyright>=1.1.414,<1.2",
+    # Auditoria de vulnerabilidades conhecidas (OWASP A03 — Software Supply Chain Failures).
+    "pip-audit>=2.10.1,<3",
 ]
 
 [tool.ruff]
@@ -25,11 +27,15 @@ quote-style = "double"
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# Migrações geradas pelo Alembic: linhas longas de definição de tabela.
+"apps/backend/migrations/versions/*" = ["E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["app", "ml_data_lab"]
 
 [tool.pyright]
-include = ["apps/backend", "packages/machine-learning"]
+include = ["apps/backend", "packages/machine-learning", "tests"]
 exclude = ["**/__pycache__", "apps/frontend"]
 venvPath = "."
 venv = ".venv"
@@ -41,7 +47,7 @@ executionEnvironments = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["apps/backend/tests", "packages/machine-learning/tests"]
+testpaths = ["apps/backend/tests", "packages/machine-learning/tests", "tests"]
 # O backend é uma aplicação (não um pacote instalado); `app` é resolvido a partir daqui.
 pythonpath = ["apps/backend"]
 addopts = ["--import-mode=importlib", "-ra"]
