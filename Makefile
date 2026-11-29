@@ -1,8 +1,8 @@
 # Atalhos do ML Data Lab. Requer GNU Make (Linux, macOS, WSL ou Git Bash com make).
 # No Windows sem make, rode diretamente os comandos de cada alvo (veja o README).
 
-.PHONY: install infra up down logs ps test test-python test-frontend \
-	lint format typecheck build-frontend check
+.PHONY: install infra migrate up down logs ps test test-python test-frontend \
+	lint format typecheck audit build-frontend check
 
 install: ## Instala dependências Python (base + dev) e do frontend
 	uv sync --all-packages
@@ -10,6 +10,9 @@ install: ## Instala dependências Python (base + dev) e do frontend
 
 infra: ## Sobe PostgreSQL e Redis em containers (desenvolvimento local)
 	docker compose up -d postgres redis
+
+migrate: ## Aplica as migrações no banco do apps/backend/.env
+	cd apps/backend && uv run alembic upgrade head
 
 up: ## Sobe o sistema completo com imagens de produção
 	docker compose up -d --build
@@ -44,7 +47,12 @@ format: ## Formata o código Python e o frontend
 typecheck: ## Pyright nos projetos Python
 	uv run pyright
 
+audit: ## CVEs em dependências (pip-audit, npm audit) e imagens Docker (Trivy) — OWASP A03
+	uv run pip-audit --skip-editable
+	cd apps/frontend && npm audit
+	uv run pytest tests/security/test_image_audit.py -ra
+
 build-frontend:
 	cd apps/frontend && npm run build
 
-check: lint typecheck test build-frontend ## Todas as verificações de qualidade
+check: lint typecheck test audit build-frontend ## Todas as verificações de qualidade

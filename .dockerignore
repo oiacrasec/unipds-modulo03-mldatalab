@@ -8,9 +8,12 @@
 !uv.lock
 !apps/backend/pyproject.toml
 !apps/backend/app/
+!apps/backend/alembic.ini
+!apps/backend/migrations/
 !packages/machine-learning/pyproject.toml
 
 # Frontend
+!infra/frontend/nginx.conf
 !apps/frontend/
 apps/frontend/node_modules
 apps/frontend/dist

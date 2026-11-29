@@ -6,10 +6,25 @@
 
 name: ml-data-lab
 
+# Variáveis do backend, compartilhadas pela API e pelo serviço de migração.
+x-backend-environment: &backend-environment
+  APP_ENV: production
+  LOG_LEVEL: INFO
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ml_data_lab
+  POSTGRES_PASSWORD: ml_data_lab
+  POSTGRES_DB: ml_data_lab
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+
 services:
   postgres:
-    # PostgreSQL 17 com a extensão pgvector (banco vetorial).
-    image: pgvector/pgvector:0.8.7-pg17-trixie
+    # PostgreSQL 17 com a extensão pgvector (banco vetorial) e correções de segurança.
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    image: ml-data-lab-postgres:local
     restart: unless-stopped
     environment:
       POSTGRES_USER: ml_data_lab
@@ -29,7 +44,10 @@ services:
       - ml-data-lab
 
   redis:
-    image: redis:8.2.11-bookworm
+    build:
+      context: .
+      dockerfile: infra/redis/Dockerfile
+    image: ml-data-lab-redis:local
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
@@ -44,25 +62,29 @@ services:
     networks:
       - ml-data-lab
 
-  backend:
+  # Execução única: aplica as migrações e termina. A API só sobe se ela concluir com sucesso.
+  migrate:
     build:
       context: .
-      dockerfile: apps/backend/Dockerfile
+      dockerfile: infra/backend/Dockerfile
+    image: ml-data-lab-backend:local
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ml-data-lab
+
+  backend:
     image: ml-data-lab-backend:local
     restart: unless-stopped
-    environment:
-      APP_ENV: production
-      LOG_LEVEL: INFO
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_USER: ml_data_lab
-      POSTGRES_PASSWORD: ml_data_lab
-      POSTGRES_DB: ml_data_lab
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
+    environment: *backend-environment
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -83,7 +105,7 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: apps/frontend/Dockerfile
+      dockerfile: infra/frontend/Dockerfile
     image: ml-data-lab-frontend:local
     restart: unless-stopped
     ports:
