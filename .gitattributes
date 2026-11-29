@@ -1,0 +1,13 @@
+# Normaliza finais de linha para LF (scripts e Dockerfiles rodam em containers Linux),
+# independentemente do core.autocrlf de cada máquina.
+* text=auto eol=lf
+
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.ico binary
+*.png binary
+*.jpg binary
+*.keras binary
+*.h5 binary

@@ -1,0 +1,20 @@
+# Único .dockerignore: todas as imagens são construídas com a raiz como contexto.
+# Lista de permissão explícita, para que .env, .venv, datasets e artefatos nunca entrem
+# em uma imagem.
+*
+
+# Backend
+!pyproject.toml
+!uv.lock
+!apps/backend/pyproject.toml
+!apps/backend/app/
+!packages/machine-learning/pyproject.toml
+
+# Frontend
+!apps/frontend/
+apps/frontend/node_modules
+apps/frontend/dist
+apps/frontend/.angular
+apps/frontend/coverage
+
+**/__pycache__

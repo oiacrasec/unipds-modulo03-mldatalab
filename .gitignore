@@ -1,0 +1,81 @@
+# ============================================================
+# ML Data Lab — .gitignore
+# ============================================================
+
+# --- Variáveis de ambiente (único .env na raiz; versionar só o exemplo)
+.env
+.env.*
+!.env.example
+
+# --- Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+*.egg
+.venv/
+venv/
+.python-version.local
+
+# --- Ferramentas de qualidade Python
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Jupyter
+.ipynb_checkpoints/
+.jupyter/
+.local/
+.ipython/
+
+# --- Node / Angular
+node_modules/
+.angular/
+.npm/
+.sass-cache/
+npm-debug.log*
+yarn-error.log
+testem.log
+coverage/
+__screenshots__/
+/apps/frontend/dist/
+/apps/frontend/out-tsc/
+/apps/frontend/tmp/
+
+# --- Dados e artefatos gerados (versionar apenas a estrutura via .gitkeep)
+/datasets/raw/*
+/datasets/processed/*
+/artifacts/models/*
+/artifacts/metrics/*
+!/datasets/raw/.gitkeep
+!/datasets/processed/.gitkeep
+!/artifacts/models/.gitkeep
+!/artifacts/metrics/.gitkeep
+
+# --- IDEs e editores (configurações de IDE não são versionadas)
+.idea/
+.vscode/
+.run/
+*.swp
+*~
+
+# --- Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Logs
+*.log
+logs/
+
+# --- Claude Code / ferramentas locais de agente
+.claude/settings.local.json
+.remember/
