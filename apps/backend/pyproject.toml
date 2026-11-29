@@ -1,0 +1,27 @@
+[project]
+name = "ml-data-lab-backend"
+version = "0.1.0"
+description = "API REST (FastAPI) do ML Data Lab."
+requires-python = ">=3.13,<3.14"
+# Base: dependências necessárias em qualquer ambiente.
+dependencies = [
+    "fastapi>=0.165.0,<0.166",
+    "uvicorn>=0.55.0,<0.56",
+    "pydantic>=2.14.4,<3",
+    "pydantic-settings>=2.16.3,<3",
+    "sqlalchemy>=2.1.9,<2.2",
+    "psycopg[binary]>=3.3.9,<3.4",
+    "redis>=8.2.0,<9",
+]
+
+[dependency-groups]
+# Desenvolvimento local: cliente do TestClient (Starlette 1.x usa httpx2) e recarga automática.
+# Ferramentas de qualidade compartilhadas ficam no pyproject.toml da raiz.
+dev = [
+    "httpx2>=2.16.2,<3",
+    "watchfiles>=1.3.0,<2",
+]
+# Produção (imagem Docker): uvloop e httptools para o servidor ASGI em Linux.
+prod = [
+    "uvicorn[standard]>=0.55.0,<0.56",
+]
