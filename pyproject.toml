@@ -1,0 +1,47 @@
+# Raiz do uv Workspace: declara os membros (um único uv.lock e uma única .venv) e concentra,
+# uma única vez, as ferramentas e configurações compartilhadas por todos os projetos Python.
+# Dependências de cada projeto ficam no pyproject.toml do respectivo membro.
+
+[tool.uv.workspace]
+members = ["apps/backend", "packages/machine-learning"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0,<10",
+    "ruff>=0.17.6,<0.18",
+    "pyright>=1.1.414,<1.2",
+]
+
+[tool.ruff]
+line-length = 100
+indent-width = 4
+target-version = "py313"
+extend-exclude = ["apps/frontend"]
+
+[tool.ruff.format]
+indent-style = "space"
+quote-style = "double"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "ml_data_lab"]
+
+[tool.pyright]
+include = ["apps/backend", "packages/machine-learning"]
+exclude = ["**/__pycache__", "apps/frontend"]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.13"
+typeCheckingMode = "standard"
+executionEnvironments = [
+    { root = "apps/backend" },
+    { root = "packages/machine-learning/src" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["apps/backend/tests", "packages/machine-learning/tests"]
+# O backend é uma aplicação (não um pacote instalado); `app` é resolvido a partir daqui.
+pythonpath = ["apps/backend"]
+addopts = ["--import-mode=importlib", "-ra"]
