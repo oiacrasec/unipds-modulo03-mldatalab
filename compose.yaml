@@ -1,0 +1,107 @@
+# ML Data Lab — ambiente local.
+#   Sistema completo (imagens de produção): docker compose up -d --build
+#   Só a infraestrutura, para rodar o backend no PyCharm: docker compose up -d postgres redis
+# As credenciais são de laboratório e as portas ficam ligadas a 127.0.0.1: o MVP não tem
+# autenticação e não deve ser exposto. Portas podem ser trocadas por variáveis do shell.
+
+name: ml-data-lab
+
+services:
+  postgres:
+    # PostgreSQL 17 com a extensão pgvector (banco vetorial).
+    image: pgvector/pgvector:0.8.7-pg17-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ml_data_lab
+      POSTGRES_PASSWORD: ml_data_lab
+      POSTGRES_DB: ml_data_lab
+    ports:
+      # 5433 evita conflito com um PostgreSQL local na porta padrão.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ml-data-lab
+
+  redis:
+    image: redis:8.2.11-bookworm
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ml-data-lab
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    image: ml-data-lab-backend:local
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: INFO
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ml_data_lab
+      POSTGRES_PASSWORD: ml_data_lab
+      POSTGRES_DB: ml_data_lab
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - ml-data-lab
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    image: ml-data-lab-frontend:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - ml-data-lab
+
+volumes:
+  postgres-data:
+  redis-data:
+
+networks:
+  ml-data-lab:
