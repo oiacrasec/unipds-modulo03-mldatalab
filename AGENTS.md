@@ -29,9 +29,55 @@ unifica ou exclui cadastros automaticamente. Nada de dados pessoais reais.
 - Simplicidade (KISS, YAGNI): nada de abstrações prematuras, código morto ou arquivos vazios
   só para cumprir a estrutura.
 
+## Performance e segurança (obrigatório)
+
+O sistema precisa ser **performático e seguro**. Toda mudança que acessa dados segue:
+
+- **Sem N+1:** carregue relacionamentos explicitamente (`selectinload`/`joinedload` ou
+  `JOIN`) e nunca consulte dentro de loops. Os testes verificam a quantidade de queries dos
+  endpoints de listagem.
+- **Queries otimizadas:** selecione só as colunas necessárias, pagine sempre, filtre e
+  ordene no banco, e use operações em lote (`insert ... values`, `COPY`) para cargas.
+- **Índices validados com `EXPLAIN (ANALYZE, BUFFERS)`:** toda consulta nova ou alterada tem
+  o plano analisado com volume realista. Índices são criados para os filtros, ordenações e
+  joins usados, e o plano é registrado quando justifica um índice.
+- **Teste de performance:** endpoints e tarefas críticas têm teste com volume representativo
+  e um limite de tempo ou de quantidade de queries.
+- **Segurança:** apenas queries parametrizadas (nunca SQL concatenado), validação de
+  entrada com Pydantic (limites de paginação e tamanho de texto), erros sem detalhes
+  internos, nenhum segredo no código ou no Git, e dependências sem vulnerabilidades
+  conhecidas: `pip-audit` e `npm audit` rodam ao adicionar ou atualizar dependências e em
+  toda validação de fase.
+- **CVEs ([cve.org](https://www.cve.org/)):** antes de adotar ou atualizar uma dependência,
+  verifique os CVEs e advisories dela. Os testes de `tests/security/` rodam junto com o
+  `pytest`:
+  - `test_dependency_audit.py` (pip-audit e npm audit) **falha com qualquer vulnerabilidade
+    conhecida** nas dependências, listando CVE/GHSA e a versão corrigida;
+  - `test_image_audit.py` (**Trivy** `aquasec/trivy:0.76.2`, em container) **falha com CVE
+    crítico ou alto com correção disponível** em qualquer imagem do Compose.
+
+  Nunca ignore uma falha desses testes sem registrar a justificativa em `docs/progress.md`.
+
+### OWASP
+
+Seguir a família de recursos OWASP (referência:
+[prolinx.com.br/pentest](https://prolinx.com.br/pentest/), seção "OWASP — família completa de
+recursos"):
+
+| Recurso | Como se aplica aqui |
+|---|---|
+| **OWASP Top 10:2025** | Porta de entrada dos riscos. Destaques: *Security Misconfiguration* (2ª posição: portas só em `127.0.0.1`, containers não-root, nada de debug em produção), *A03 Software Supply Chain Failures* (versões fixadas, `uv.lock` e `package-lock.json` versionados, auditoria de dependências) e *A10 Mishandling of Exceptional Conditions* (falhar de forma segura, sem vazar detalhes internos). |
+| **OWASP API Security Top 10** | Riscos específicos de API REST. *Unrestricted Resource Consumption*: paginação com limite, tamanho máximo de entrada e timeouts. *BOLA* e *BFLA* passam a valer quando houver autenticação (fora do MVP). |
+| **OWASP ASVS** | Checklist de verificação (níveis L1 a L3) usado na revisão de segurança da Fase 08. |
+| **OWASP WSTG** | Procedimentos para testar cada categoria do Top 10 na aplicação web. |
+| **OWASP MASTG** | Testes de apps Android/iOS. Não se aplica enquanto o projeto não tiver app mobile. |
+
 ## Convenções
 
 - Código, arquivos e identificadores em inglês; documentação e interface em português.
+- **Listagens:** `Page[T]` (fastapi-pagination, `subquery_count=False`) e um `Filter` que
+  herda de `BaseFilter` (fastapi-filter), com `ordering_presets` cobertos por índices
+  ([ADR 0003](docs/adr/0003-filtros-e-paginacao.md)).
 - **Configurações de IDE** (`.idea/`, `.vscode/`, `.run/`) não são versionadas.
 - **Cada configuração em um único lugar:** `.gitignore`, `.dockerignore` e `.editorconfig`
   só na raiz. O `pyproject.toml` da raiz contém o workspace e as ferramentas compartilhadas
@@ -65,7 +111,10 @@ puder ser validado fica como pendente.
 uv sync --all-packages                         # instala base + dev (Python)
 cd apps/frontend && npm ci                     # instala o frontend
 
-uv run pytest                                  # testes Python (raiz)
+uv run pytest                                  # testes Python (raiz; exigem o PostgreSQL do .env)
+cd apps/backend && uv run alembic upgrade head # migrações (nunca create_all)
+cd apps/backend && uv run alembic check        # models × banco sem divergência
+uv run pip-audit --skip-editable && (cd apps/frontend && npm audit)  # vulnerabilidades (OWASP A03)
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
 cd apps/frontend && npm test -- --watch=false && npm run lint && npm run format:check && npm run build

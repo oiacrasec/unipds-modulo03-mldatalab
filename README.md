@@ -44,6 +44,8 @@ apps/
 packages/
 └── machine-learning/      # biblioteca ml_data_lab (uv workspace member)
 docs/                      # arquitetura, roadmap, progresso e ADRs
+infra/                     # Dockerfiles (backend, frontend + nginx.conf, postgres, redis)
+tests/security/            # auditoria de CVEs em dependências e imagens
 compose.yaml               # ambiente completo em containers
 pyproject.toml, uv.lock    # raiz do uv workspace + configuração compartilhada
 ```
@@ -124,12 +126,23 @@ Acesse http://localhost:4200. O `ng serve` encaminha `/api` e `/health` para
 
 | Verificação | Comando (na raiz) | Make |
 |---|---|---|
-| Testes Python | `uv run pytest` | `make test-python` |
+| Testes Python (exigem o PostgreSQL do `apps/backend/.env`; criam e migram `<POSTGRES_DB>_test`) | `uv run pytest` | `make test-python` |
 | Lint e formato Python | `uv run ruff check .` e `uv run ruff format --check .` | `make lint` |
 | Tipos Python | `uv run pyright` | `make typecheck` |
 | Testes frontend | `cd apps/frontend && npm test -- --watch=false` | `make test-frontend` |
 | Lint e formato frontend | `cd apps/frontend && npm run lint && npm run format:check` | `make lint` |
 | Build frontend | `cd apps/frontend && npm run build` | `make build-frontend` |
+| Auditoria de dependências (vulnerabilidades conhecidas, CVE/GHSA) | `uv run pip-audit --skip-editable` e `cd apps/frontend && npm audit` | `make audit` |
+
+O `uv run pytest` também executa os testes de segurança de `tests/security/`, que precisam de
+acesso à internet:
+
+- `test_dependency_audit.py` falha se houver vulnerabilidade conhecida em qualquer dependência
+  Python ou do frontend;
+- `test_image_audit.py` varre as imagens do Compose com o **Trivy** (em container, sem conta)
+  e falha com CVE crítico ou alto que já tenha correção. Requer Docker em execução e as
+  imagens construídas (`docker compose build`); a primeira execução baixa a base de
+  vulnerabilidades.
 | Tudo | — | `make check` |
 
 ## Gerenciamento de dependências
@@ -149,7 +162,28 @@ cd apps/frontend && npm install <pacote>                      # frontend
 
 ## Migrações
 
-As migrações com Alembic entram na Fase 02. O procedimento será documentado aqui.
+Todo o schema é versionado pelo Alembic, em `apps/backend/migrations`. Nunca use
+`create_all`.
+
+```bash
+cd apps/backend
+uv run alembic upgrade head                                  # aplica no banco do .env
+uv run alembic revision --autogenerate -m "descrição curta"  # nova migração a partir dos models
+uv run alembic check                                         # falha se os models divergirem do banco
+uv run alembic downgrade -1                                  # desfaz a última migração
+```
+
+Revise toda migração gerada antes de aplicar: o autogenerate não detecta tudo, como
+extensões e dados. No Docker, o serviço `migrate` roda `alembic upgrade head` antes de o
+backend subir:
+
+```bash
+docker compose up -d --build            # migrate → backend
+docker compose run --rm migrate         # reaplica manualmente (idempotente)
+```
+
+O banco precisa ter a extensão **pgvector** disponível. A imagem do Compose já tem; para um
+PostgreSQL local, veja os pré-requisitos.
 
 ## Solução de problemas
 

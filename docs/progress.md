@@ -2,105 +2,145 @@
 
 ## Fase atual
 
-**Fase 01 — Fundação do projeto:** implementada e validada, **aguardando a revisão do
-usuário antes do commit**. A Fase 02 só começa com autorização explícita.
+**Fase 02 — Banco de dados:** implementada e validada, **aguardando a revisão do usuário
+antes do commit**. A Fase 03 só começa com autorização explícita.
 
-## Atividades concluídas (Fase 01)
+## Fase 01 — Fundação do projeto (concluída)
 
-- Diagnóstico do repositório: sem commits, remoto vazio, apenas `.idea/`.
-- Matriz de versões definida e validada ([ADR 0002](adr/0002-matriz-de-versoes.md)).
-- Ambiente: Node atualizado para 24.22.3 via nvm, uv 0.13.10 instalado via winget,
-  CPython 3.13.18 instalado pelo uv.
-- uv Workspace (`apps/backend`, `packages/machine-learning`) com lock e `.venv` únicos e
-  configuração compartilhada na raiz.
-- Backend FastAPI: `Settings` (pydantic-settings), engine SQLAlchemy, cliente Redis e
-  `GET /health` (Router → Service), com 200 quando tudo responde e 503 em degradação.
-- Biblioteca de ML: pacote `ml_data_lab` com dependências declaradas e teste de
-  compatibilidade (FEBRL 1 + ida e volta de um modelo `.keras`).
-- Frontend Angular 22: Material, angular-eslint, Prettier, layout `Shell` e tela
-  `SystemStatus` consumindo o `/health` via `HealthApi` e Signals.
-- Docker: Dockerfiles multi-stage (backend com uv e grupo `prod`, usuário não-root;
-  frontend com build Angular e Nginx), `compose.yaml` com healthchecks, volumes, rede
-  dedicada e portas em `127.0.0.1`, e um único `.dockerignore` (lista de permissão).
-- Configuração única: `.gitignore`, `.dockerignore`, `.editorconfig` e `.gitattributes` na
-  raiz; variáveis em `apps/backend/.env` (`.env.example` versionado).
-- Run configurations do PyCharm criadas localmente em `.run/` (não versionadas: configurações de IDE ficam fora do Git).
-- Documentação: README, AGENTS.md (instruções para agentes de IA, padrão agents.md), arquitetura, roadmap, progresso e ADRs 0001 e 0002.
+Commitada (`1acbd55`..`f62974b`) e enviada para `origin/main`. Monorepo com uv Workspace,
+FastAPI com `/health`, Angular 22 com a tela de status, Docker Compose com healthchecks,
+pgvector no PostgreSQL do Docker e no local, e documentação inicial. Validações registradas
+no histórico do Git deste arquivo.
+
+## Fase 02 — Atividades concluídas
+
+- Modelo relacional aprovado item a item. As decisões estão abaixo e o diagrama ER, com as
+  regras, está em [architecture.md](architecture.md#modelo-de-dados).
+- SQLAlchemy 2: `Base` com naming convention, mixins (UUID, `created_at`, `updated_at`),
+  `JobStatus` e `enum_check` (`VARCHAR` + `CHECK`). Models em `datasets`, `persons`,
+  `training`, `analysis`, `recommendations` e `feedback`.
+- Sessão por requisição (`get_db`/`DbSession`); o commit é responsabilidade do service.
+- Alembic em `apps/backend/migrations`: migração `0001` com as 8 tabelas e as extensões
+  `vector` e `pg_trgm`.
+- Filtros e paginação com **fastapi-filter** (subclasse `BaseFilter`) e
+  **fastapi-pagination** ([ADR 0003](adr/0003-filtros-e-paginacao.md)).
+- Módulo `persons`: `PersonFilter` (`q`, `dataset_id`, `order_by` restrito a
+  `surname,given_name` ou `given_name,surname`, com `-` para decrescente), repository com
+  `paginate(..., subquery_count=False)`, service (`NotFoundError`) e router
+  (`GET /api/v1/persons` e `GET /api/v1/persons/{id}`).
+- Migração `0002`: índice `ix_persons_given_name_surname_id` para a segunda ordenação.
+- Erros: `NotFoundError` vira 404 `{"detail": ...}`; validações viram 422 (padrão FastAPI).
+- Docker: serviço `migrate` de execução única, do qual o `backend` depende; variáveis
+  compartilhadas por âncora YAML.
+- Testes contra PostgreSQL real (`ml_data_lab_test`, recriado e migrado a cada execução,
+  com rollback por teste): constraints, API, contagem de queries e performance.
+- Regras novas no `AGENTS.md`: performance e segurança obrigatórias, e família OWASP.
 
 ## Validações realizadas (2026-11-29)
 
 | Verificação | Comando | Resultado |
 |---|---|---|
-| Lock e instalação | `uv lock` e `uv sync --all-packages` | 81 pacotes resolvidos; Python 3.13.18 |
-| Lint Python | `uv run ruff check .` e `uv run ruff format --check .` | OK (21 arquivos) |
-| Tipos Python | `uv run pyright` | 0 erros |
-| Testes Python | `uv run pytest` | 8 passaram (6 backend, 2 ML) |
-| Testes Python a partir de `apps/backend` | `uv run pytest` | 6 passaram |
-| Lint frontend | `npm run lint` | OK |
-| Formato frontend | `npm run format:check` | OK |
-| Testes frontend | `ng test --watch=false` | 7 passaram (3 arquivos) |
-| Build frontend | `npm run build` | OK (393 kB inicial, cerca de 94 kB transferidos) |
-| Compose | `docker compose up -d --build` | 4 serviços *healthy* |
-| Healthcheck no Docker | `curl :8000/health` e `curl :8080/health` (via Nginx) | 200, `environment: production` |
-| Swagger | `curl :8000/docs` | 200 |
-| SPA fallback | `curl :8080/qualquer-rota` | 200 |
-| Degradação | `docker compose stop redis` + `/health` | 503 com `redis: unavailable`; volta a 200 ao religar |
-| Imagem do backend | `id`, `ls /app` | usuário `app` (não-root), sem `.env`, uvloop presente |
-| Dev local: backend | uvicorn local + PostgreSQL local 17.5 + Redis do Compose | `/health` 200, `environment: development` |
-| Dev local: proxy | `curl localhost:4200/health` (ng serve) | 200 |
-| `.env.example` | conexão em `127.0.0.1:5433` (`ml_data_lab`) | OK |
-| pgvector no Docker | `pg_available_extensions` | `vector` 0.8.7 disponível |
-| pgvector local | compilado (MSVC 2017) e instalado; `CREATE EXTENSION` + `<->` em transação com rollback | distância 1.0; nada persistido |
+| Migração (local, PostgreSQL 17.5) | `alembic upgrade head` → `downgrade base` → `upgrade head` | OK nos dois sentidos |
+| Models × banco | `alembic check` | "No new upgrade operations detected" |
+| Lint e formato | `uv run ruff check .` e `uv run ruff format --check .` | OK (52 arquivos) |
+| Tipos | `uv run pyright` | 0 erros |
+| Testes Python | `uv run pytest` | 41 passaram (33 backend, 2 ML, 6 segurança) |
+| CVEs nas imagens | `test_image_audit.py` (Trivy 0.76.2) | Antes: 4 imagens reprovadas, com dezenas de CVEs altos e 1 crítico. Depois do endurecimento: 4 aprovadas |
+| Constraints | `test_database_constraints.py` | 12 testes: FK, `RESTRICT`, `UNIQUE`, `CHECK` e índice único parcial |
+| API de pessoas | `test_persons_api.py` | 11 testes: paginação, busca com curingas escapados, filtro, ordenação ascendente e descendente, contagem sem subquery, 404 e 422 (incluindo `order_by=metadata`, coluna sem índice e direções mistas) |
+| N+1 | listagem de 30 itens | 2 SELECTs (contagem + página) |
+| Performance (100 mil cadastros) | `test_persons_performance.py` + `EXPLAIN (ANALYZE, BUFFERS)` | As três ordenações usam índice, sem `Sort`. Busca: `BitmapOr` nos índices de trigrama. Respostas HTTP abaixo de 0,5 s |
+| Contagem com e sem subquery | `EXPLAIN ANALYZE`, 100 mil cadastros | Planos idênticos (o PostgreSQL achata a subquery): cerca de 6 ms na busca e 21 ms sem filtro. Mantida a contagem direta |
+| Auditoria Python | `uv run pip-audit --skip-editable` (pip-audit 2.10.1) | Nenhuma vulnerabilidade conhecida (`ml-data-lab` pulado: pacote local editável) |
+| Teste de segurança | `uv run pytest tests` (`test_dependency_audit.py`) | 2 testes passaram (Python e frontend sem vulnerabilidades conhecidas) |
+| Detecção comprovada | `pip-audit` contra `requests==2.19.0` (fora do projeto) | Detectou CVE-2018-18074, CVE-2023-32681, CVE-2024-35195, CVE-2024-47081 e CVE-2026-25645, com GHSA e versão corrigida |
+| Auditoria frontend | `npm audit` | 7 moderadas (`minimatch` < 11.0.1, GHSA-g3hv-75wg-m249, via `typescript-eslint` 8.72.2) → 0 após atualizar para 8.74.0; lint, testes e build ok |
+| Docker | `docker compose up -d --build` (backend em `:8001`) | `migrate` (0001 e 0002) Exited (0) â†’ `backend` healthy; 8 tabelas + `vector` 0.8.7 + `pg_trgm` 1.6; `order_by=metadata` â†’ 422 |
+| Idempotência do migrate | `docker compose run --rm migrate` | Exit 0 sem reaplicar |
+| API no Docker | `curl :8001/api/v1/persons`, `/{id}` inexistente, via Nginx `:8080` | 200, 404, 200 |
 
-O consumo do `/health` pelo Angular foi verificado pelos testes de componente e pelas
-requisições através dos proxies (ng serve e Nginx). O usuário confirmou backend e frontend
-rodando no PyCharm, com a `.venv` criada pela IDE (Python 3.13.18; `pytest` com 8 testes
-aprovados nesse ambiente).
+## Critérios de aceite da Fase 02
+
+- [x] Banco criado por migrações
+- [x] Foreign Keys e constraints funcionando
+- [x] Operações de persistência testadas
+- [x] API consulta registros (testes com dados; o banco real fica vazio até a importação da Fase 03)
+- [x] Modelo relacional documentado
 
 ## Problemas encontrados e resolvidos
 
-- **Node 24.14.1 abaixo do mínimo** do Angular CLI 22.3 (`^24.15.0`): atualizado para 24.22.3.
-- **pyenv indisponível:** o Python passou a ser gerenciado pelo uv (decisão do usuário).
-- **`recordlinkage` exige `pandas<3`:** pandas fixado em 2.3.3 (ADR 0002).
-- **Avisos do npm (`msvs_version`, `python`):** chaves obsoletas do antigo `windows-build-tools` no `.npmrc` global do usuário; removidas com `npm config delete`.
-- **Starlette 1.x descontinuou `httpx` no TestClient:** trocado por `httpx2`.
-- **Porta 5432 ocupada pelo PostgreSQL local:** o Postgres do Compose foi publicado na 5433.
-- **`localhost` no Windows resolve primeiro para IPv6:** conexões com containers levavam
-  cerca de 3 s ou travavam; o `.env.example` usa `127.0.0.1`.
-- **Prettier sem `.gitignore` local:** passou a usar `--ignore-path ../../.gitignore`.
+- **Porta 8000 ocupada pelo backend do PyCharm durante a validação:** o Docker foi validado
+  com `BACKEND_PORT=8001`.
+- **Linhas longas na migração gerada:** E501 ignorado só em `migrations/versions`.
+- **fastapi-filter:** a busca sem escape, o `order_by` aceitando qualquer atributo do model
+  (`metadata` dava 500) e a ordenação por colunas sem índice foram corrigidos na `BaseFilter`.
+  O extra `[sqlalchemy]` conflitava com o SQLAlchemy 2.1.
+- **Ordenação por `given_name` sem índice:** coberta pela migração `0002`.
+- **Vulnerabilidade moderada no frontend (ferramenta de lint):** `minimatch` (DoS por
+  expansão de glob) via `typescript-eslint`; corrigida atualizando para 8.74.0, sem mudança
+  de major. A auditoria (`make audit`) passou a fazer parte das validações.
+- **CVEs críticos e altos nas imagens Docker** (Trivy, só os que têm correção disponível):
+  - backend: `libzstd1` e `msgpack`/`urllib3`/`setuptools` vendorizados no `pip` do sistema
+    (não vinham do nosso `uv.lock`, que já tinha as versões corrigidas). Resolvido com
+    `apt-get upgrade` e remoção do `pip` do sistema;
+  - frontend: 6 CVEs no `libxml2` do Alpine, resolvidos com `apk upgrade`;
+  - postgres (pgvector): krb5, zstd e zlib, resolvidos com a imagem derivada em
+    `infra/postgres` (`apt-get upgrade`). Os 30 CVEs do binário `gosu` (Go 1.24.6, incluindo o
+    crítico CVE-2025-68121) ficaram como **exceção documentada**: ele só troca de usuário na
+    inicialização, sem rede nem TLS;
+  - redis: libpam e zstd, resolvidos com a imagem derivada em `infra/redis`.
+- **Docker Scout exige login:** trocado pelo Trivy (open source, sem conta).
+- **Erro meu ao reconstruir:** `docker compose build backend` não construía nada, porque o
+  `build:` fica no serviço `migrate`. Reconstruído pelo serviço correto.
+- **Erro meu de codificação:** editar este arquivo com `Get-Content`/`Set-Content` do
+  PowerShell 5.1 regravou o UTF-8 com codificação dupla. O arquivo foi reparado, e as edições
+  de arquivos passam a usar só as ferramentas de edição (nunca o PowerShell).
 
 ## Limitações e riscos conhecidos
 
-- Keras 3.15 emite um `DeprecationWarning` interno com NumPy 2.5 (`__array__ copy`), sem
-  impacto nos resultados.
-- As fontes Roboto e Material Symbols vêm do Google Fonts. Sem internet, a interface
-  funciona com fontes de fallback e os ícones não aparecem.
-- O container do Nginx roda com o processo mestre como root (padrão da imagem oficial).
-- O FEBRL 1 tem apenas 500 pares duplicados (cerca de 75 positivos por conjunto de
-  validação e teste após a separação por identidade), o que limita conclusões sobre a MLP.
-  O FEBRL 2 está previsto como evolução.
-- A `.venv` é criada pela IDE de cada desenvolvedor (ou por `uv sync --all-packages`), na
-  raiz do projeto.
+- O `count(*)` sem filtro faz seq scan (9 ms com 100 mil registros) e cresce linearmente.
+  Se o volume chegar a milhões, avaliar uma contagem estimada.
+- Os testes do backend exigem o PostgreSQL configurado em `apps/backend/.env`, com permissão
+  para criar bancos e com o pgvector instalado.
+- Keras 3.15 emite um `DeprecationWarning` interno com NumPy 2.5, sem impacto.
+- As fontes Roboto e Material Symbols vêm do Google Fonts; sem internet, os ícones não aparecem.
+- O processo mestre do Nginx roda como root (padrão da imagem oficial).
+- O FEBRL 1 tem só 500 pares duplicados. O FEBRL 2 (5000 registros, até 6 por pessoa,
+  3572 sem duplicata) está previsto como evolução, e o schema já o comporta.
 
 ## Decisões tomadas
 
-- Python 3.13, a versão mais nova compatível com o TensorFlow 2.21, gerenciado pelo uv.
-- Node 24 LTS via nvm; Angular 22.3 com Vitest, angular-eslint e Prettier.
+**Fase 02**
+- Modelo com 8 tabelas. Ground truth em `persons.source_entity_id`, válido apenas junto do
+  `dataset_id`, sem tabela de vínculos.
+- Um training job treina baseline e MLP sobre os mesmos dados (`UNIQUE(training_job_id, model_type)`).
+- Modelo ativo global (`is_active`, índice único parcial) mais escolha do modelo por análise.
+- pgvector: a extensão é criada agora; `person_embeddings` entra na Fase 03, com a dimensão
+  definida por experimento, para gerar candidatos por kNN e comparar com o blocking.
+- Migrações no Docker por um serviço `migrate` de execução única.
+- Adotados o fastapi-pagination e o fastapi-filter, este com a `BaseFilter` corrigindo
+  escape, ordenação e desempate. O fastapi-filter vai sem o extra `[sqlalchemy]`, que fixa
+  `SQLAlchemy<2.1`.
+
+- Segurança da cadeia de suprimentos: `pip-audit` e `npm audit` (dependências) e Trivy
+  (imagens) dentro do `pytest`. Nas imagens, o teste falha com CVE crítico ou alto que já
+  tenha correção.
+- Todos os Dockerfiles em `infra/` (backend, frontend + `nginx.conf`, postgres e redis).
+  Postgres e redis viraram imagens derivadas mínimas das oficiais.
+
+**Gerais**
+- Python 3.13 (uv), Node 24 LTS (nvm), Angular 22.3, pandas 2.3.3 (recordlinkage).
 - Perfis de dependências base, `dev` e `prod`; o Docker usa `prod`.
-- Desenvolvimento no PyCharm (backend e frontend locais); Docker pronto para quem só quer
-  executar o sistema.
-- Um único arquivo de variáveis (`apps/backend/.env`), e Compose sem `.env`.
-- Banco vetorial com pgvector no mesmo PostgreSQL (`pgvector/pgvector:0.8.7-pg17-trixie`), retirado da lista de fora de escopo. A extensão é criada por migração na Fase 02.
-- Cada configuração em um único lugar (pyproject da raiz para o compartilhado; ignores e
-  editorconfig só na raiz).
-- Instruções para agentes em `AGENTS.md` (padrão aberto, lido por vários agentes), sem `CLAUDE.md`.
-- Conventional Commits; commit somente após a revisão do usuário; push somente com
-  autorização.
+- Um único arquivo de variáveis (`apps/backend/.env`); Compose sem `.env`.
+- Cada configuração em um único lugar; configurações de IDE não são versionadas.
+- Instruções para agentes em `AGENTS.md`, sem `CLAUDE.md`.
+- Performance e segurança obrigatórias (N+1, `EXPLAIN ANALYZE`, testes de performance, OWASP).
+- Conventional Commits; commit só após a revisão do usuário; push só com autorização.
 
 ## Próxima ação recomendada
 
-1. O usuário revisa os arquivos da Fase 01 e aprova as mensagens de commit propostas.
-2. Após a autorização, iniciar a **Fase 02 — Banco de dados**: propor o modelo relacional
-   (`persons`, `datasets`, `training_jobs`, `trained_models`, `training_metrics`,
-   `analysis_jobs`, `recommendations`, `feedbacks`) para validação **antes** de implementar
-   SQLAlchemy, sessões e transações, Alembic, repositories e os endpoints de pessoas.
+1. O usuário revisa os arquivos da Fase 02 e aprova os commits.
+2. Com autorização, iniciar a **Fase 03 — Dataset**: importação reproduzível do FEBRL 1 para
+   `datasets`/`persons` (carga em lote), notebook exploratório, normalização, geração de pares
+   candidatos (blocking e pgvector/`person_embeddings`) e separação treino/validação/teste
+   por identidade.

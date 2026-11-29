@@ -34,11 +34,11 @@ Critérios de aceite:
 Modelo relacional, SQLAlchemy, sessões e transações, Alembic, entidades, repositories,
 services iniciais e endpoints de pessoas.
 
-- [ ] Banco criado por migrações
-- [ ] Foreign Keys e constraints funcionando
-- [ ] Operações de persistência testadas
-- [ ] API consulta registros
-- [ ] Modelo relacional documentado
+- [x] Banco criado por migrações
+- [x] Foreign Keys e constraints funcionando
+- [x] Operações de persistência testadas
+- [x] API consulta registros
+- [x] Modelo relacional documentado
 
 ## Fase 03 — Dataset
 

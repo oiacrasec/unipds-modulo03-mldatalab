@@ -48,25 +48,34 @@ Router (HTTP, contratos Pydantic) → Service (regras e orquestração)
 - **Routers** não contêm regras de negócio: recebem a requisição, resolvem dependências
   (`Depends`) e delegam ao service.
 - **Services** concentram regras e orquestração; são reutilizáveis pelas tarefas Celery.
-- **Repositories** (a partir da Fase 02) encapsulam as consultas SQLAlchemy.
-- **Transações** (a partir da Fase 02): a sessão é aberta por requisição e o commit é
-  responsabilidade do service. Detalhes serão documentados na Fase 02.
+- **Repositories** encapsulam as consultas SQLAlchemy. Só consultam, adicionam e fazem
+  `flush`; nunca confirmam a transação.
+- **Transações:** `get_db` abre uma sessão por requisição (`DbSession`). **O service é o
+  único que chama `commit()`**. Ao fim da requisição, o que não foi confirmado é descartado
+  (rollback) e a conexão volta ao pool. O router nunca toca na transação.
 
 ### Estrutura atual
 
 ```text
-apps/backend/app/
-├── main.py                 # cria a aplicação FastAPI e registra os routers
-├── core/
-│   ├── config.py           # Settings (pydantic-settings) + get_settings()
-│   └── redis.py            # cliente Redis compartilhado
-├── database/
-│   └── engine.py           # engine SQLAlchemy (pool de conexões)
-└── modules/
-    └── health/             # GET /health
-        ├── router.py
-        ├── schemas.py
-        └── service.py
+apps/backend/
+├── alembic.ini, migrations/     # Alembic (env.py lê a URL das Settings)
+└── app/
+    ├── main.py                  # aplicação FastAPI, handlers de erro e routers (/api/v1)
+    ├── core/
+    │   ├── config.py            # Settings (pydantic-settings) + get_settings()
+    │   ├── exceptions.py        # NotFoundError → 404 {"detail": ...}
+    │   ├── filtering.py         # BaseFilter (fastapi-filter): escape, ordenação restrita
+    │   ├── pagination.py        # Page[T] (fastapi-pagination), limit 1..100
+    │   └── redis.py             # cliente Redis compartilhado
+    ├── database/
+    │   ├── base.py              # Base, naming convention, mixins, JobStatus, enum_check
+    │   ├── engine.py            # engine SQLAlchemy (pool de conexões)
+    │   ├── models.py            # registra todos os models (Alembic e testes)
+    │   └── session.py           # SessionLocal, get_db, DbSession
+    └── modules/
+        ├── health/              # GET /health
+        ├── persons/             # models, schemas, repository, service, router
+        ├── datasets/ training/ analysis/ recommendations/ feedback/   # models
 ```
 
 Cada módulo de negócio segue `router.py`, `schemas.py`, `models.py`, `repository.py` e
@@ -134,13 +143,101 @@ flowchart LR
 - Rede dedicada `ml-data-lab`, volumes nomeados `postgres-data` e `redis-data`.
 - Healthchecks em todos os serviços; `depends_on: service_healthy` ordena a inicialização.
 - Portas publicadas apenas em `127.0.0.1`: o MVP não tem autenticação.
-- Imagem do backend: multi-stage com uv, dependências `base + prod`, usuário não-root e
-  sem `.env` (o `.dockerignore` da raiz usa lista de permissão).
-- Imagem do frontend: build Angular em `node:24.22.3` servido por `nginx:1.30.8`.
+Todas as imagens são construídas a partir de `infra/`, sempre com a raiz como contexto (um
+único `.dockerignore`, em lista de permissão):
+
+| Dockerfile | Imagem | Conteúdo |
+|---|---|---|
+| `infra/backend/Dockerfile` | `ml-data-lab-backend:local` | Multi-stage com uv, dependências `base + prod`, usuário não-root, sem `.env`. Pacotes do sistema atualizados e `pip` do sistema removido (a aplicação usa `/opt/venv`) |
+| `infra/frontend/Dockerfile` + `nginx.conf` | `ml-data-lab-frontend:local` | Build Angular em `node:24.22.3` servido por `nginx:1.30.8-alpine3.24`, com `apk upgrade` |
+| `infra/postgres/Dockerfile` | `ml-data-lab-postgres:local` | `pgvector/pgvector:0.8.7-pg17-trixie` + `apt-get upgrade` |
+| `infra/redis/Dockerfile` | `ml-data-lab-redis:local` | `redis:8.2.11-bookworm` + `apt-get upgrade` |
+
+As imagens de terceiros só recebem as correções de segurança publicadas depois delas. O teste
+`tests/security/test_image_audit.py` (Trivy) garante que nenhuma imagem tenha CVE crítico ou
+alto com correção disponível. Exceção documentada: o `gosu` da imagem do PostgreSQL. Como as
+atualizações de pacotes entram no build, rebuilds em datas diferentes podem gerar imagens
+diferentes; use `docker compose build --pull` para pegar as correções mais recentes.
+
+- Serviço `migrate` (mesma imagem do backend): executa `alembic upgrade head` uma vez e
+  termina. O `backend` depende dele com `service_completed_successfully`.
 
 ## Modelo de dados
 
-**Planejado (Fase 02).** As entidades previstas são `persons`, `datasets`, `training_jobs`,
-`trained_models`, `training_metrics`, `analysis_jobs`, `recommendations` e `feedbacks`.
-O modelo relacional será apresentado para validação antes da implementação, e todas as
-alterações estruturais serão feitas via Alembic.
+Banco único `ml_data_lab` (PostgreSQL 17) com as extensões `vector` (pgvector, usada a partir
+da Fase 03) e `pg_trgm` (busca por trecho do nome). Todo o schema é criado pelo Alembic.
+
+```mermaid
+erDiagram
+  datasets ||--o{ persons : contém
+  datasets ||--o{ training_jobs : treina
+  datasets ||--o{ analysis_jobs : analisa
+  training_jobs ||--o{ trained_models : produz
+  trained_models ||--o{ training_metrics : avalia
+  trained_models ||--o{ analysis_jobs : usado_em
+  analysis_jobs ||--o{ recommendations : gera
+  persons ||--o{ recommendations : person_a
+  persons ||--o{ recommendations : person_b
+  recommendations ||--o{ feedbacks : revisada_por
+
+  datasets { uuid id PK; varchar name; varchar source; varchar version; int record_count; int known_link_count }
+  persons { uuid id PK; uuid dataset_id FK; varchar source_record_id; varchar source_entity_id; varchar given_name; varchar surname; varchar date_of_birth; varchar postcode; varchar soc_sec_id }
+  training_jobs { uuid id PK; uuid dataset_id FK; varchar status; smallint progress; jsonb parameters; varchar celery_task_id; text error_message }
+  trained_models { uuid id PK; uuid training_job_id FK; varchar model_type; varchar artifact_path; jsonb feature_names; float threshold; bool is_active }
+  training_metrics { uuid id PK; uuid trained_model_id FK; varchar split; float precision; float recall; float f1; float pr_auc; int tp; int fp; int tn; int fn }
+  analysis_jobs { uuid id PK; uuid trained_model_id FK; uuid dataset_id FK; varchar status; smallint progress; int candidate_pairs_count; int recommendations_count }
+  recommendations { uuid id PK; uuid analysis_job_id FK; uuid person_a_id FK; uuid person_b_id FK; float score; jsonb features; varchar review_status }
+  feedbacks { uuid id PK; uuid recommendation_id FK; varchar decision; text comment; varchar reviewer }
+```
+
+`persons` também guarda `street_number`, `address_1`, `address_2`, `suburb` e `state`. Todas
+as tabelas têm `created_at`; jobs, modelos e recomendações têm também `updated_at`.
+
+### Regras garantidas pelo banco
+
+| Regra | Constraint |
+|---|---|
+| Reimportar não duplica cadastros; o mesmo `rec_id` pode existir em outro dataset | `UNIQUE(dataset_id, source_record_id)` |
+| Ground truth: mesmo `source_entity_id` **no mesmo dataset** é a mesma pessoa | índice `(dataset_id, source_entity_id)` |
+| Nada é excluído em cascata; nenhum cadastro é alterado pelas análises | todas as FKs `ON DELETE RESTRICT` |
+| Status dos jobs: `pending`, `running`, `completed`, `failed`; progresso de 0 a 100 | `CHECK` |
+| Um treinamento gera um modelo por tipo (baseline e MLP) | `UNIQUE(training_job_id, model_type)` |
+| No máximo um modelo ativo | índice único parcial `WHERE is_active` |
+| Métricas uma vez por split (`validation` ou `test`), valores de 0 a 1 | `UNIQUE` + `CHECK` |
+| Par canônico e único por análise: retries não duplicam recomendações | `CHECK(person_a_id < person_b_id)` + `UNIQUE(analysis_job_id, person_a_id, person_b_id)` |
+| Score de 0 a 1; revisão `pending`, `confirmed` ou `dismissed` | `CHECK` |
+| Histórico de revisão: vários feedbacks por recomendação | índice `(recommendation_id, created_at)` |
+
+Os status são `VARCHAR` + `CHECK` (com `StrEnum` no Python) em vez de `ENUM` nativo, o que
+facilita evoluir valores por migração. Os nomes de constraints seguem uma naming convention
+fixa (`uq_`, `ck_`, `fk_`, `ix_`). As colunas de FK são indexadas.
+
+### Índices e planos (`EXPLAIN ANALYZE`)
+
+Medidos com 100 mil cadastros (20 vezes o FEBRL 2) em `tests/test_persons_performance.py`,
+que também verifica os planos automaticamente:
+
+| Consulta (`GET /api/v1/persons`) | Plano | Tempo |
+|---|---|---|
+| Página padrão (`order_by=surname,given_name`) | `Index Scan using ix_persons_surname_given_name_id` | 0,06 ms |
+| `order_by=-surname,-given_name` | `Index Scan Backward` no mesmo índice, sem `Sort` | verificado por teste |
+| `order_by=given_name,surname` | `Index Scan using ix_persons_given_name_surname_id`, sem `Sort` | verificado por teste |
+| Busca `q` (contagem e página) | `BitmapOr` de `ix_persons_given_name_trgm` e `ix_persons_surname_trgm` | de 3 a 6 ms |
+| Contagem sem filtro (`count(*)`) | `Seq Scan` (esperado para contar a tabela inteira) | de 9 a 21 ms |
+
+A listagem executa sempre **duas** consultas (contagem e página), sem N+1, o que é verificado
+por teste.
+
+### Filtros e paginação
+
+Detalhes e justificativas no [ADR 0003](adr/0003-filtros-e-paginacao.md):
+
+- **fastapi-pagination:** `Page[T]` (`app/core/pagination.py`) = `{items, total, limit,
+  offset}`, com `limit` de 1 a 100 (padrão 20). Usa `paginate(..., subquery_count=False)`, que
+  conta com `SELECT count(*) FROM persons WHERE ...`, sem subquery.
+- **fastapi-filter** com `BaseFilter` (`app/core/filtering.py`): a busca escapa `%`, `_` e
+  `\`; o `order_by` só aceita as combinações de `ordering_presets`, cada uma com índice e com
+  todos os campos na mesma direção; e o `id` entra sempre como desempate. Fora disso, a
+  resposta é 422.
+- Cada listagem declara um `Filter` (ex.: `PersonFilter` em `persons/schemas.py`) e o
+  repository faz `paginate(session, filters.sort(filters.filter(select(Model))))`.
