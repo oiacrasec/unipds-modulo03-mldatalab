@@ -1,0 +1,58 @@
+<mat-card appearance="outlined" class="status-card">
+  <mat-card-header>
+    <mat-card-title>Status do sistema</mat-card-title>
+    <mat-card-subtitle>Disponibilidade do backend e de suas dependências</mat-card-subtitle>
+  </mat-card-header>
+
+  @if (state() === 'loading') {
+    <mat-progress-bar mode="indeterminate" aria-label="Consultando o backend" />
+  }
+
+  <mat-card-content>
+    @switch (state()) {
+      @case ('error') {
+        <p class="message message--error" role="alert">
+          <mat-icon>cloud_off</mat-icon>
+          Não foi possível contatar o backend. Verifique se a API está em execução.
+        </p>
+      }
+      @case ('loaded') {
+        @if (report(); as report) {
+          <p class="message" [class.message--error]="report.status !== 'ok'">
+            <mat-icon>{{ report.status === 'ok' ? 'check_circle' : 'warning' }}</mat-icon>
+            {{
+              report.status === 'ok'
+                ? 'Todos os serviços estão operacionais.'
+                : 'Há serviços indisponíveis.'
+            }}
+            <span class="environment">Ambiente: {{ report.environment }}</span>
+          </p>
+
+          <mat-list>
+            @for (check of report.checks | keyvalue; track check.key) {
+              <mat-list-item>
+                <mat-icon matListItemIcon [class.icon--error]="check.value.status !== 'ok'">
+                  {{ check.value.status === 'ok' ? 'check_circle' : 'error' }}
+                </mat-icon>
+                <span matListItemTitle>{{ labelFor(check.key) }}</span>
+                <span matListItemLine>
+                  {{ check.value.status === 'ok' ? 'Disponível' : 'Indisponível' }}
+                  @if (check.value.detail) {
+                    ({{ check.value.detail }})
+                  }
+                </span>
+              </mat-list-item>
+            }
+          </mat-list>
+        }
+      }
+    }
+  </mat-card-content>
+
+  <mat-card-actions align="end">
+    <button mat-button type="button" (click)="refresh()" [disabled]="state() === 'loading'">
+      <mat-icon>refresh</mat-icon>
+      Atualizar
+    </button>
+  </mat-card-actions>
+</mat-card>

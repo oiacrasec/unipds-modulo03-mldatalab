@@ -1,0 +1,25 @@
+.status-card {
+  max-width: 640px;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--mat-sys-primary);
+
+  &--error {
+    color: var(--mat-sys-error);
+  }
+}
+
+.environment {
+  margin-left: auto;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-medium);
+}
+
+.icon--error {
+  color: var(--mat-sys-error);
+}
